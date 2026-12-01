@@ -9,7 +9,7 @@ import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { buildWorld, L, checkSkylinkBillboardClearance, checkAirfieldClearance, SKYLINK, BILLBOARD_RING } from './world.js';
 import { buildEnvironment } from './field.js';
 import { sideRunways, RUNWAYS, POI } from './geo.js';
-import { Airliner, loadBiplanes, protoCount, protoIndex, protoList } from './plane.js';
+import { Airliner, loadBiplanes, protoCount, protoIndex, protoList, protoIsJet } from './plane.js';
 import { createFlightSim } from './flight.js';
 
 const Q = new URLSearchParams(location.search);
@@ -117,13 +117,13 @@ const planes = [];       // all Airliner objects in scene
 const flights = [];
 
 class Flight {
-  constructor(plane, segs, o = {}) { this.p = plane; this.segs = segs; this.i = 0; this.d = 0; this.wait = o.wait || 0; this.release = !!o.release; this.onEnd = o.onEnd; this.id = o.id; this.term = o.term; this.kind = o.kind; this.fade = 0; this.alive = true; }
+  constructor(plane, segs, o = {}) { this.p = plane; this.segs = segs; this.i = 0; this.d = 0; this.wait = o.wait || 0; this.release = !!o.release; this.onEnd = o.onEnd; this.id = o.id; this.term = o.term; this.kind = o.kind; this.fade = 0; this.alive = true; this.speed = o.speed != null ? o.speed : 1; }
   get holding() { const s = this.segs[this.i]; return s && s.hold && this.d >= s.len - 0.01 && !this.release; }
   update(dt, t) {
     if (this.wait > 0) { this.wait -= dt; return; }
     const s = this.segs[this.i]; if (!s) return;
     const u0 = this.d / s.len, v = s.v0 + (s.v1 - s.v0) * u0;
-    if (!(s.hold && !this.release && this.d >= s.len - 0.01)) this.d = Math.min(s.len, this.d + Math.max(0.6, v) * dt);
+    if (!(s.hold && !this.release && this.d >= s.len - 0.01)) this.d = Math.min(s.len, this.d + Math.max(0.6, v) * this.speed * dt);
     const u = Math.min(1, this.d / s.len);
     const P = s.curve.getPointAt(u), Tn = s.curve.getTangentAt(u);
     const o = this.p.obj; o.position.copy(P);
@@ -237,8 +237,18 @@ function finishAtGate(p, preferK) {
 }
 
 let liveryTick = 0;
-function newPlane(idx) {
-  if (idx == null) idx = (liveryTick++) % Math.max(1, protoCount());
+function jetIndices() { return protoList().map((p, i) => p.jet ? i : -1).filter(i => i >= 0); }
+function biplaneIndices() { return protoList().map((p, i) => !p.jet ? i : -1).filter(i => i >= 0); }
+function pickIndex(prefer) {
+  const jets = jetIndices(), bps = biplaneIndices();
+  if (prefer === 'biplane' && bps.length) return bps[(liveryTick++) % bps.length];
+  if (prefer === 'jet' && jets.length) return jets[(liveryTick++) % jets.length];
+  if (bps.length && Math.random() < 1 / 3) return bps[(liveryTick++) % bps.length];
+  if (jets.length) return jets[(liveryTick++) % jets.length];
+  return (liveryTick++) % Math.max(1, protoCount());
+}
+function newPlane(idx, prefer) {
+  if (idx == null) idx = pickIndex(prefer);
   const p = new Airliner(env, idx); p.obj.scale.setScalar(PS); scene.add(p.obj); planes.push(p); return p;
 }
 function removePlane(p) { scene.remove(p.obj); const i = planes.indexOf(p); if (i >= 0) planes.splice(i, 1); }
@@ -266,9 +276,9 @@ function parkAt(k, gate, p) {
   p.obj.position.copy(gate.pos); p.obj.position.y = Y0; p.obj.lookAt(termCenter(k)); p.obj.scale.setScalar(PS);
   p.taxiLight = 0; p.lights = 0.35; gate.plane = p; gate.lenT = 2.0; return p;
 }
-say('ROLLING OUT THE JETS…');
+say('ROLLING OUT THE FLEET…');
 const BP = await loadBiplanes(); window.__dfwPlanes = { ...BP, list: protoList() }; if (BP.errors.length) console.warn('aircraft GLB load issues', BP.errors);
-// Park a mix of the four jets at the gates. 787s only where a neighbor stand is free.
+// Park jets at the gates (787s only where a neighbor stand is free). Biplanes stay in the air.
 const GATE_FILL = LOW ? 0.45 : 0.68;
 for (const k in T) {
   const term = T[k];
@@ -283,8 +293,10 @@ for (const k in T) {
 // per-terminal job → flight controller
 const ctl = {}; for (const k in T) ctl[k] = { flights: new Map(), pendingTakeoffs: 0, seenEvents: new Set(), lastActive: new Set() };
 
-const ALTS = [18, 24, 32, 40, 50, 62];
+const ALTS = [28, 36, 44, 52, 62, 72];
+const BIPLANE_ALTS = [11, 14, 17, 21];
 function pickAlt() { return ALTS[Math.floor(Math.random() * ALTS.length)]; }
+function pickBiplaneAlt() { return BIPLANE_ALTS[Math.floor(Math.random() * BIPLANE_ALTS.length)]; }
 function pickLaps() { return LOW ? 1 : (1 + (Math.random() < 0.55 ? 1 : 0) + (Math.random() < 0.25 ? 1 : 0)); }
 
 function landAfter(p, termK) {
@@ -361,7 +373,7 @@ function quickTakeoff(k, id) {
 function scheduleArrival(k, gate) {
   if (gate.incoming || gate.plane) return; gate.incoming = true;
   setTimeout(() => {
-    const p = newPlane(); const segs = arrivalSegs(k, gate);
+    const p = newPlane(null, 'jet'); const segs = arrivalSegs(k, gate);
     const f = new Flight(p, segs, { term: k, kind: 'arr', release: true });
     f.onEnd = () => { gate.incoming = false; parkAt(k, gate, p); };
     flights.push(f);
@@ -384,23 +396,28 @@ function tickAmbient(dt) {
 }
 
 function seedAirborne() {
-  const n = LOW ? 3 : 6;
+  const n = LOW ? 6 : 9;
+  const nBi = Math.round(n / 3);
   for (let i = 0; i < n; i++) {
-    const p = newPlane();
+    const isBi = i < nBi;
+    const p = newPlane(null, isBi ? 'biplane' : 'jet');
     const s = i % 2 ? 1 : -1;
-    const alt = ALTS[i % ALTS.length];
-    const laps = LOW ? 1 : 1 + (i % 2);
+    const alt = isBi ? BIPLANE_ALTS[i % BIPLANE_ALTS.length] : ALTS[i % ALTS.length];
+    const laps = isBi ? (LOW ? 2 : 3 + (i % 2)) : (LOW ? 1 : 1 + (i % 2));
     const cir = circuitSegs(s, alt, laps);
     const prefer = s > 0 ? 'C' : 'D';
     const dest = findParkGate(prefer, p.span || 8.2);
     if (!dest) { removePlane(p); continue; }
     const destK = dest.k, destG = dest.gate;
     dest.gate.incoming = true;
-    const segs = [cir.climb, cir.lap, cir.desc, ...taxiToGate(destK, destG, cir.landX)];
-    const f = new Flight(p, segs, { term: destK, kind: 'circuit', release: true });
+    // Biplanes start already on the racetrack (lower, slower) and land on 17C/18L, never 17L.
+    const segs = isBi
+      ? [cir.lap, cir.desc, ...taxiToGate(destK, destG, cir.landX)]
+      : [cir.climb, cir.lap, cir.desc, ...taxiToGate(destK, destG, cir.landX)];
+    const f = new Flight(p, segs, { term: destK, kind: 'circuit', release: true, speed: isBi ? 0.48 : 1 });
     f.alt = alt;
-    // start part-way along climb or already on the racetrack so the first view is busy
-    if (i % 3 === 0) { f.i = 1; f.d = cir.lap.len * (0.12 + 0.2 * (i % 4)); }
+    if (isBi) { f.i = 0; f.d = cir.lap.len * (0.08 + 0.28 * (i % 3)); }
+    else if (i % 3 === 0) { f.i = 1; f.d = cir.lap.len * (0.12 + 0.2 * (i % 4)); }
     else { f.i = 0; f.d = cir.climb.len * (0.35 + 0.15 * (i % 3)); }
     f.update(0.001, 0);
     f.onEnd = () => { if (dest) dest.gate.incoming = false; parkAt(destK, destG, p); };
@@ -976,7 +993,8 @@ window.__dfw.ui = () => ({
 
 window.__dfw.chase = (seg = 3, dmin = 40, dmax = 1e9) => { const f = flights.find(f => f.kind === 'dep' && f.i === seg && f.d > dmin && f.d < dmax); if (!f) return false; followF = f; focus = 'none'; const p = f.p.obj.position, sd = Math.sign(p.x); window.__dfw.setCam(p.x + sd * 16, p.y + 4, p.z + 20, p.x, p.y + 1.5, p.z - 2, 'none'); return true; };
 window.__dfw.releaseAll = () => flights.forEach(f => f.release = true);
-window.__dfw.stats = () => ({ fps: window.__dfw.fps, flights: flights.map(f => f.kind + ':' + f.term + ':' + f.i + (f.holding ? 'H' : '')), planes: planes.length, airborne: flights.filter(f => f.alive && f.p && f.p.obj.position.y > 2).length, parked: Object.keys(T).reduce((n, k) => n + T[k].gates.filter(g => g.plane).length, 0), kinds: planes.reduce((m, p) => { m[p.kind] = (m[p.kind] || 0) + 1; return m; }, {}), vehicles: world.road && world.road.traffic ? world.road.traffic.count : 0, trains: world.road && world.road.skylink ? world.road.skylink.trains.length : 0 });
+window.__dfw.air = () => planes.filter(p => p.obj && p.obj.position.y > 2).map(p => ({ kind: p.kind, jet: !!p.jet, x: +p.obj.position.x.toFixed(1), y: +p.obj.position.y.toFixed(1), z: +p.obj.position.z.toFixed(1) }));
+window.__dfw.stats = () => ({ fps: window.__dfw.fps, flights: flights.map(f => f.kind + ':' + f.term + ':' + f.i + (f.holding ? 'H' : '') + (f.p && f.p.jet ? '' : 'B')), planes: planes.length, jets: planes.filter(p => p.jet).length, biplanes: planes.filter(p => !p.jet).length, airborne: flights.filter(f => f.alive && f.p && f.p.obj.position.y > 2).length, airborneJets: flights.filter(f => f.alive && f.p && f.p.jet && f.p.obj.position.y > 2).length, airborneBiplanes: flights.filter(f => f.alive && f.p && !f.p.jet && f.p.obj.position.y > 2).length, parked: Object.keys(T).reduce((n, k) => n + T[k].gates.filter(g => g.plane).length, 0), kinds: planes.reduce((m, p) => { m[p.kind] = (m[p.kind] || 0) + 1; return m; }, {}), vehicles: world.road && world.road.traffic ? world.road.traffic.count : 0, trains: world.road && world.road.skylink ? world.road.skylink.trains.length : 0 });
 window.__dfw.trains = () => (world.road.skylink.trains || []).map(tr => ({ u: +tr.u.toFixed(3), dwell: +tr.dwell.toFixed(2), v: +tr.v.toFixed(2), x: +tr.obj.position.x.toFixed(1), y: +tr.obj.position.y.toFixed(1), z: +tr.obj.position.z.toFixed(1) }));
 window.__dfw.setCam = (px, py, pz, tx, ty, tz, fk) => { cinematic = false; followF = null; fly = null; focus = fk || null; controls.maxPolarAngle = Math.PI / 2; camera.position.set(px, py, pz); controls.target.set(tx, ty, tz); controls.update(); };
 window.__dfw.warp = (sec) => { for (let i = 0; i < sec * 30; i++) { const dt = 1 / 30; tAcc += dt; world.update(tAcc, dt); tickAmbient(dt); for (let j = flights.length - 1; j >= 0; j--) { flights[j].update(dt, tAcc); if (!flights[j].alive) flights.splice(j, 1); } } };

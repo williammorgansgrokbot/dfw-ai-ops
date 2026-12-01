@@ -1,7 +1,7 @@
-// Current-day jets for the DFW monitor (biplanes retired).
-// Models: TRELLIS.2 GLBs from Z-Image refs (static/models/jt_*_game.glb).
+// Ambient mix: barnstorming-era biplanes and current-day jets for the DFW monitor.
+// Models: TRELLIS.2 GLBs from Z-Image refs (static/models/bp_*_game.glb and jt_*_game.glb).
 // Normalised at load: nose -> +Z, up -> +Y, wheels on y = 0, wingspan = per-type span.
-// Spans are compressed to the old biplane scale (~8.2 for a 737) so jets fit the
+// Jet spans are compressed to the old biplane scale (~8.2 for a 737) so they fit the
 // shortened terminals and gates, while keeping real-world relative sizes.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -10,9 +10,15 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const JET_NARROW = { stall: 20, vr: 24, thrust: 40, pitchRate: 0.24, rollRate: 0.50, gThrust: 8.8, vlift: 30, cd: 0.0078 };
 const JET_WIDE   = { stall: 21, vr: 25, thrust: 42, pitchRate: 0.20, rollRate: 0.42, gThrust: 8.2, vlift: 32, cd: 0.0074 };
 const JET_REGIONAL = { stall: 19, vr: 23, thrust: 38, pitchRate: 0.26, rollRate: 0.55, gThrust: 9.0, vlift: 29, cd: 0.0080 };
-// 737 MAX 8 real span 117.8 ft → 8.2 units (was the Stearman biplane span, 8.5).
+const BIPLANE_FLIGHT = { stall: 12, vr: 16, thrust: 22, pitchRate: 0.32, rollRate: 0.62, gThrust: 11, vlift: 22, cd: 0.012 };
+// 737 MAX 8 real span 117.8 ft → 8.2 units (Stearman biplane span is 8.5).
 export const SPAN_737 = 8.2;
+export const SPAN_BIPLANE = 8.5;
 const MODELS = [
+  { name: 'FOKKER', file: 'models/bp_fokker_1_game.glb', hint: [-1, 1], span: 8.5, jet: false, flight: BIPLANE_FLIGHT },
+  { name: 'STEARMAN', file: 'models/bp_stearman_1_game.glb', hint: [0, 1], aligned: true, span: 8.5, jet: false, flight: BIPLANE_FLIGHT },
+  { name: 'JENNY', file: 'models/bp_jenny_1_game.glb', hint: [0, 1], aligned: true, span: 8.5, jet: false, flight: BIPLANE_FLIGHT },
+  { name: 'CAMEL', file: 'models/bp_camel_0_game.glb', hint: [-1, 1], span: 8.5, jet: false, flight: BIPLANE_FLIGHT },
   { name: '737 MAX 8', file: 'models/jt_737max8_game.glb', hint: [0, 1], aligned: true, span: 8.20, jet: true, livery: 'American', flight: JET_NARROW },
   { name: 'A321NEO', file: 'models/jt_a321neo_game.glb', hint: [-1, 0], aligned: true, span: 8.18, jet: true, livery: 'Solar Air', flight: JET_NARROW },
   { name: '787-9', file: 'models/jt_789_game.glb', hint: [-1, 0], aligned: true, span: 13.73, jet: true, livery: 'Nightbird', flight: JET_WIDE },
@@ -85,10 +91,10 @@ export async function loadBiplanes() {
     try { const g = await loader.loadAsync(m.file); matteify(g.scene); const n = normalise(g.scene, m.hint, m.aligned, m.span); PROTOS.push({ name: m.name, jet: !!m.jet, livery: m.livery || '', flight: m.flight || null, ...n }); }
     catch (e) { errors.push(m.name + ': ' + e.message); }
   }));
-  if (!PROTOS.length) {
+  if (!PROTOS.some(p => p.jet)) {
     PROTOS.push({ name: '737 MAX 8', jet: true, livery: 'American', flight: JET_NARROW, ...proceduralJet({ body: 0xc0c4c8, wing: 0xc8ccd0, tail: 0xb3121b }) });
   }
-  const ORDER = ['737 MAX 8', 'A321NEO', '787-9', 'E175'];
+  const ORDER = ['737 MAX 8', 'A321NEO', '787-9', 'E175', 'FOKKER', 'STEARMAN', 'JENNY', 'CAMEL'];
   PROTOS.sort((a, b) => (ORDER.indexOf(a.name) + 99) - (ORDER.indexOf(b.name) + 99));
   return { count: PROTOS.length, names: PROTOS.map(p => p.name), errors };
 }
@@ -138,5 +144,5 @@ export function protoIndex(name) {
 export function protoNames() { return PROTOS.map(p => p.name); }
 export function protoList() { return PROTOS.map(p => ({ name: p.name, jet: !!p.jet, livery: p.livery || '', span: p.span || SPAN_737 })); }
 export function protoIsJet(i) { return !!(PROTOS[i] && PROTOS[i].jet); }
-export function biplaneCount() { return 0; }
+export function biplaneCount() { return PROTOS.filter(p => !p.jet).length; }
 export const loadAircraft = loadBiplanes;
