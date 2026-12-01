@@ -1,11 +1,111 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DFW AI Ops</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DFW AI OPS</title>
+<link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/build/three.module.js","three/addons/":"./vendor/three/examples/jsm/"}}</script>
 </head>
 <body>
-  <h1>DFW AI Ops coming soon</h1>
+<div id="scene"></div>
+<div id="labels"></div>
+
+<header id="top">
+  <div class="brand">
+    <div class="logo"><span class="glyph">✈</span>DFW <b>AI OPS</b></div>
+    <div class="sub">DALLAS / FORT WORTH INTL · SYSTEMS MONITOR</div>
+  </div>
+  <div class="clock"><div id="clk">--:--:--</div><div id="clkd">CST</div></div>
+  <div class="fleet" id="fleet">
+    <div><span>ACTIVE</span><b id="f-active">0</b></div>
+    <div><span>QUEUE</span><b id="f-queue">0</b></div>
+    <div><span>DEPARTED</span><b id="f-dep">0</b></div>
+    <div><span>LINK</span><b id="f-link">--</b></div>
+  </div>
+</header>
+
+<section id="board">
+  <div class="bh"><span class="bt">DEPARTURES</span><span class="bs" id="board-sub">JOBS · LIVE</span></div>
+  <div class="row head"><span>TIME</span><span>FLIGHT</span><span>DESTINATION</span><span>GATE</span><span>STATUS</span></div>
+  <div id="rows"></div>
+</section>
+
+<nav id="nav">
+  <button data-go="overview" class="on">OVERVIEW</button>
+  <button data-go="E">E</button><button data-go="D">D</button><button data-go="C">C</button><button data-go="B">B</button><button data-go="A">A</button>
+  <button id="cine" class="on">CINEMATIC</button>
+  <button id="btn-fly" type="button">FLY</button>
+  <a id="demo" href="?demo=1">DEMO</a>
+</nav>
+
+
+<div id="ticker"><div id="tick-inner">DFW AI OPS ONLINE</div></div>
+<div id="demo-badge">DEMO MODE · SIMULATED TRAFFIC</div>
+<div id="fresh-badge" hidden>waiting for data</div>
+<div id="wait-card" hidden>
+  <div class="wc-k">DFW AI OPS</div>
+  <div class="wc-msg">waiting for data</div>
+</div>
+<div id="vignette"></div>
+
+<div id="fly-picker" hidden>
+  <div class="fp-card">
+    <div class="fp-kicker">CURRENT DAY</div>
+    <h2>CHOOSE AIRCRAFT</h2>
+    <div class="fp-grid" id="fp-grid"></div>
+    <div class="fp-opts">
+      <label><input type="radio" name="fp-start" value="rwy" checked> Runway 17L — ready for takeoff</label>
+      <label><input type="radio" name="fp-start" value="air"> Air start — midfield, 800 ft</label>
+    </div>
+    <p class="fp-hint">Or click a plane already in the scene. Esc cancels.</p>
+    <button type="button" id="fp-cancel">CANCEL</button>
+  </div>
+</div>
+
+<div id="fly-hud" hidden>
+  <div id="fly-as" class="fly-box"><span>IAS</span><b id="fly-as-v">0</b><i>KT</i></div>
+  <div id="fly-adi"><div id="fly-adi-mask"><div id="fly-adi-ball"></div></div><div id="fly-adi-wings"></div></div>
+  <div id="fly-alt" class="fly-box"><span>ALT</span><b id="fly-alt-v">0</b><i>FT</i></div>
+  <div id="fly-hdg" class="fly-box"><span>HDG</span><b id="fly-hdg-v">180</b></div>
+  <div id="fly-vs" class="fly-box"><span>V/S</span><b id="fly-vs-v">0</b><i>FPM</i></div>
+  <div id="fly-thr"><div id="fly-thr-fill"></div><span id="fly-thr-n">0%</span><i>THR</i></div>
+  <div id="fly-stall">STALL</div>
+  <div id="fly-warn"></div>
+  <div id="fly-tools">
+    <span id="fly-type"></span>
+    <button type="button" id="fly-cam">CAM <b id="fly-cam-lbl">CHASE</b></button>
+    <button type="button" id="fly-auto">AUTO</button>
+    <button type="button" id="fly-inv">INV</button>
+    <button type="button" id="fly-mute">ENG</button>
+    <button type="button" id="fly-exit">EXIT</button>
+  </div>
+</div>
+<div id="fly-pad" hidden>CONTROLLER CONNECTED</div>
+<div id="fly-msg"></div>
+
+<div id="fly-help" hidden>
+  <div class="fh-card">
+    <div class="fp-kicker">CONTROLS</div>
+    <h2>FLYING THE FIELD</h2>
+    <ul>
+      <li><kbd>W</kbd> / <kbd>↑</kbd>  nose up &nbsp; <kbd>S</kbd> / <kbd>↓</kbd>  nose down</li>
+      <li><kbd>A</kbd> / <kbd>D</kbd>  roll &nbsp; <kbd>Q</kbd> / <kbd>E</kbd> or <kbd>←</kbd> <kbd>→</kbd>  rudder</li>
+      <li><kbd>R</kbd> / <kbd>T</kbd> / <kbd>PgUp</kbd> / <kbd>Shift</kbd>  throttle up (held keys ramp)</li>
+      <li><kbd>Z</kbd> / <kbd>PgDn</kbd> / <kbd>Ctrl</kbd>  throttle down &nbsp; Runway start is already at 90%</li>
+      <li><kbd>B</kbd>  brakes &nbsp; <kbd>C</kbd>  camera &nbsp; <kbd>X</kbd>  auto-level &nbsp; <kbd>I</kbd>  invert stick</li>
+      <li><kbd>M</kbd>  mute engine &nbsp; <kbd>H</kbd>  help &nbsp; <kbd>Esc</kbd>  exit to the monitor</li>
+      <li>Xbox: RT throttle (gas) · LT cut · left stick back = nose up · right stick / bumpers = rudder</li>
+      <li>A brakes · B auto-level · Y camera · X / Start opens this picker · D-pad chooses a plane, A takes off · View exits</li>
+    </ul>
+    <button type="button" id="fly-help-ok">GOT IT</button>
+  </div>
+</div>
+
+<div id="boot"><div class="b1">DFW AI OPS</div><div class="b2" id="boot-msg">INITIALIZING RADAR…</div></div>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="firebase-config.js"></script>
+<script type="module" src="main.js"></script>
 </body>
 </html>
